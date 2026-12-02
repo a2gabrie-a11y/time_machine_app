@@ -35,16 +35,16 @@ let coolingDown = false;
 const songs = [
   { title: "ABBA – Mamma Mia", id: "unfzfe8f9NI", decade: "70s" },
   { title: "Patrick Hernandez – Born to Be Alive", id: "kl1LP81eSKY", decade: "70s" },
-  { title: "Donna Summer – I Feel Love", id: "yEbaeLv-aOo", decade: "70s" },
+  { title: "Donna Summer – I Feel Love", id: "yEbaeLv-aOo", decade: "70s", start: 9 }, 
   { title: "Kool & The Gang – Celebration", id: "3GwjfUFyY6M", decade: "80s" },
   { title: "Michael Jackson – Don't Stop 'Til You Get Enough", id: "yURRmWtbTbo", decade: "80s" },
-  { title: "a-ha – Take On Me", id: "djV11Xbc914", decade: "80s" },
+  { title: "a-ha – Take On Me", id: "djV11Xbc914", decade: "80s", start: 3 },
   { title: "Daft Punk – Around the World", id: "K0HSD_i2DvA", decade: "90s" },
   { title: "Haddaway – What Is Love", id: "HEXWRTEbj1I", decade: "90s" },
   { title: "Aqua – Barbie Girl", id: "ZyhrYis509A", decade: "90s" },
   { title: "Fedde Le Grand ft. Ida Corr – Let Me Think About It", id: "7gkhE7t4KCE", decade: "2000s" },
   { title: "PSY – Gangnam Style", id: "9bZkp7q19f0", decade: "2000s" },
-  { title: "Stromae – Alors on danse", id: "VHoT4N43jK8", decade: "2000s" },
+  { title: "Stromae – Alors on danse", id: "VHoT4N43jK8", decade: "2000s", start: 12 },
   { title: "Imael Angel feat. Cali Bee – Bad Times", id: "8C64lkuhnuU", decade: "2000s" },
   { title: "SAINt JHN – Roses (Imanbek Remix)", id: "2zToEPpFEN8", decade: "2000s" },
   { title: "Alex Gaudino feat. Crystal Waters – Destination Calabria", id: "Kq4OtRsdXls", decade: "2000s" },
@@ -273,9 +273,9 @@ function startBreak() {
   }, 1100);
 }
 
-// One half-breath: the circle, the words and the voice all change together.
-// Five breaths, counting down: "5, breathe in... breathe out", "4, breathe in..."
-function breathe(circle, words, numbers) {
+// One half-breath: the circle, the number, the words and the voice all change together.
+// Five breaths, counting down: a golden 5 glows in the bubble, then 4, and so on to 1.
+function breathe(circle, words, number) {
   // After the last breath out, the cool-down is finished
   if (!breathingIn && breathsLeft === 0) {
     endBreak();
@@ -284,15 +284,14 @@ function breathe(circle, words, numbers) {
 
   breathingIn = !breathingIn;
   if (breathingIn) {
-    circle.classList.add("inhale");
+    number.textContent = breathsLeft; // the next number, while it's still invisible
+    circle.classList.add("inhale");   // the bubble grows and the number fades in (CSS)
     words.textContent = "Breathe in";
-    speak(breathsLeft + ". Breathe in", 0.7);
-    numbers[5 - breathsLeft].classList.add("current"); // light up this breath's number
+    speak("Breathe in", 0.7);
   } else {
-    circle.classList.remove("inhale");
+    circle.classList.remove("inhale"); // the bubble shrinks and the number fades out (CSS)
     words.textContent = "Breathe out";
     speak("Breathe out", 0.7);
-    numbers[5 - breathsLeft].classList.add("gone"); // this breath's number fades away
     breathsLeft--; // one breath done
   }
 }
@@ -320,18 +319,12 @@ function startCoolDown() {
   const words = document.createElement("p");
   words.className = "breath-text";
 
-  // Five golden numbers across the top: 5 4 3 2 1. One fades after each breath.
-  const countRow = document.createElement("div");
-  countRow.className = "breath-count";
-  const numbers = [];
-  for (let n = 5; n >= 1; n--) {
-    const num = document.createElement("span");
-    num.textContent = n;
-    countRow.append(num);
-    numbers.push(num);
-  }
+    // One golden number in the middle of the bubble: 5, then 4, and so on
+  const number = document.createElement("span");
+  number.className = "breath-number";
+  circle.append(number);
 
-  box.append(countRow, circle, words);
+  box.append(circle, words);
 
   screen.replaceChildren(calmTunnel, box);
   calmTunnel.playbackRate = 0.5; // half speed, so it feels calm
@@ -340,8 +333,8 @@ function startCoolDown() {
   // 4 seconds in, 4 seconds out. The first breath starts right away.
   breathingIn = false;
   breathsLeft = 5;
-  setTimeout(() => breathe(circle, words, numbers), 50);
-  breathTimer = setInterval(() => breathe(circle, words, numbers), 4000);
+  setTimeout(() => breathe(circle, words, number), 50);
+  breathTimer = setInterval(() => breathe(circle, words, number), 4000);
 
   // The rabbit rests too
   sitRabbit();
