@@ -21,9 +21,11 @@ let legsTimer;
 let breathTimer;
 let workTimer;
 let flashTimer;
-let audioCtx;               // the browser's sound maker, for the horn
+let audioCtx;               // the browser's sound maker, for the train whistle
 let playedIds = [];         // songs already played this round
 let breathingIn = false;    // true while breathing in
+let breathsLeft = 5;        // the cool-down is five breaths
+let breakOver = false;      // so the break can only end once
 let currentDecade = null;   // null means "surprise me from every song"
 let breakStarted = false;   // these three stop buttons working twice
 let songStarted = false;
@@ -59,30 +61,51 @@ function speak(word, rate = 0.9) {
   speechSynthesis.speak(voice);
 }
 
-// A long, low steamboat horn: two deep blasts, made by the browser itself (no sound file needed)
+// A steam-train whistle: "woooo, woo, wooooo", made by the browser itself (no sound file needed)
 function horn() {
   if (!audioCtx) return;
-  const blasts = [0, 1.9];   // when each blast starts, in seconds
-  const pitches = [98, 147]; // two low notes played together, in hertz
-  blasts.forEach(offset => {
-    const start = audioCtx.currentTime + offset;
+  const chord = [349, 440, 523];  // three notes played together give the classic train-whistle sound
+  const blasts = [                 // when each blast starts and how long it lasts, in seconds
+    { at: 0, length: 1.4 },
+    { at: 1.7, length: 0.6 },
+    { at: 2.6, length: 2.0 }
+  ];
+
+  // A little white noise, for the hiss of the steam
+  const noise = audioCtx.createBuffer(1, audioCtx.sampleRate * 2, audioCtx.sampleRate);
+  const data = noise.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+  blasts.forEach(blast => {
+    const start = audioCtx.currentTime + blast.at;
+    const end = start + blast.length;
     const volume = audioCtx.createGain();
-    const muffle = audioCtx.createBiquadFilter(); // softens the buzz into a warm "ooh"
-    muffle.type = "lowpass";
-    muffle.frequency.value = 500;
     volume.gain.setValueAtTime(0.0001, start);
-    volume.gain.exponentialRampToValueAtTime(0.25, start + 0.2);  // swells in
-    volume.gain.setValueAtTime(0.25, start + 1.2);                // holds
-    volume.gain.exponentialRampToValueAtTime(0.0001, start + 1.6); // fades out
-    muffle.connect(volume).connect(audioCtx.destination);
-    pitches.forEach(pitch => {
+    volume.gain.exponentialRampToValueAtTime(0.18, start + 0.15); // the steam rushes in
+    volume.gain.setValueAtTime(0.18, end - 0.25);
+    volume.gain.exponentialRampToValueAtTime(0.0001, end);        // and dies away
+    volume.connect(audioCtx.destination);
+
+    chord.forEach(pitch => {
       const tone = audioCtx.createOscillator();
-      tone.type = "sawtooth";
-      tone.frequency.value = pitch;
-      tone.connect(muffle);
+      tone.type = "triangle";
+      tone.frequency.setValueAtTime(pitch * 0.94, start);                   // starts a little flat...
+      tone.frequency.exponentialRampToValueAtTime(pitch, start + 0.15);     // ...and slides up into tune
+      tone.connect(volume);
       tone.start(start);
-      tone.stop(start + 1.7);
+      tone.stop(end);
     });
+
+    const hiss = audioCtx.createBufferSource();
+    hiss.buffer = noise;
+    const hissFilter = audioCtx.createBiquadFilter(); // keeps only the airy part of the noise
+    hissFilter.type = "bandpass";
+    hissFilter.frequency.value = 1800;
+    const hissVolume = audioCtx.createGain();
+    hissVolume.gain.value = 0.15;
+    hiss.connect(hissFilter).connect(hissVolume).connect(volume);
+    hiss.start(start);
+    hiss.stop(end);
   });
 }
 
@@ -117,7 +140,7 @@ function startWorkTimer(seconds) {
   }, 1000);
 }
 
-// Time's up: horn, flash the tab, show a pop-up, make the button pulse
+// Time's up: train whistle, flash the tab, show a pop-up, make the button pulse
 function timeToMove() {
   workStatus.textContent = "Time for a dance break!";
   horn();
@@ -250,21 +273,31 @@ function startBreak() {
   }, 1100);
 }
 
-// One breath: the circle, the words and the voice all change together
-function breathe(circle, words) {
+// One half-breath: the circle, the words and the voice all change together.
+// Five breaths, counting down: "5, breathe in... breathe out", "4, breathe in..."
+function breathe(circle, words, numbers) {
+  // After the last breath out, the cool-down is finished
+  if (!breathingIn && breathsLeft === 0) {
+    endBreak();
+    return;
+  }
+
   breathingIn = !breathingIn;
   if (breathingIn) {
     circle.classList.add("inhale");
     words.textContent = "Breathe in";
-    speak("Breathe in", 0.7);
+    speak(breathsLeft + ". Breathe in", 0.7);
+    numbers[5 - breathsLeft].classList.add("current"); // light up this breath's number
   } else {
     circle.classList.remove("inhale");
     words.textContent = "Breathe out";
     speak("Breathe out", 0.7);
+    numbers[5 - breathsLeft].classList.add("gone"); // this breath's number fades away
+    breathsLeft--; // one breath done
   }
 }
 
-// The cool-down: slow tunnel, breathing circle, the rabbit rests, 2 minutes left
+// The cool-down: slow tunnel, five counted breaths, the rabbit rests
 function startCoolDown() {
   if (!songStarted || coolingDown || secondsLeft <= 0) return; // only once, only after dancing
   coolingDown = true;
@@ -286,7 +319,19 @@ function startCoolDown() {
   circle.className = "breath-circle";
   const words = document.createElement("p");
   words.className = "breath-text";
-  box.append(circle, words);
+
+  // Five golden numbers across the top: 5 4 3 2 1. One fades after each breath.
+  const countRow = document.createElement("div");
+  countRow.className = "breath-count";
+  const numbers = [];
+  for (let n = 5; n >= 1; n--) {
+    const num = document.createElement("span");
+    num.textContent = n;
+    countRow.append(num);
+    numbers.push(num);
+  }
+
+  box.append(countRow, circle, words);
 
   screen.replaceChildren(calmTunnel, box);
   calmTunnel.playbackRate = 0.5; // half speed, so it feels calm
@@ -294,34 +339,36 @@ function startCoolDown() {
 
   // 4 seconds in, 4 seconds out. The first breath starts right away.
   breathingIn = false;
-  setTimeout(() => breathe(circle, words), 50);
-  breathTimer = setInterval(() => breathe(circle, words), 4000);
+  breathsLeft = 5;
+  setTimeout(() => breathe(circle, words, numbers), 50);
+  breathTimer = setInterval(() => breathe(circle, words, numbers), 4000);
 
   // The rabbit rests too
   sitRabbit();
 
-  // The cool-down lasts 2 minutes
-  if (secondsLeft > 120) {
-    secondsLeft = 120;
-  }
+  // Five breaths of 8 seconds = 40 seconds, so the clock shows the same time
+  secondsLeft = 40;
 }
 
 // Time's up: everything stops, and the screen sends you back to work
 function endBreak() {
+  if (breakOver) return; // the clock and the breathing can both call this, so only end once
+  breakOver = true;
   secondsLeft = 0;
   clearInterval(clockTimer);
   clearInterval(breathTimer);
   speechSynthesis.cancel(); // stop any voice mid-word
+  speak("Get back to work!");
   sitRabbit();
   controls.classList.add("hidden");
   decades.classList.add("hidden");
-  label.textContent = "Break's over! Back to work.";
+  label.textContent = "Break's over!";
 
   const endBox = document.createElement("div");
   endBox.className = "end-box";
   const endText = document.createElement("p");
   endText.className = "end-text";
-  endText.textContent = "Well done!";
+  endText.textContent = "Get back to work!";
   const againBtn = document.createElement("button");
   againBtn.id = "start-btn";
   againBtn.textContent = "Start a new work session";
